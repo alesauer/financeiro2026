@@ -68,6 +68,44 @@ def _to_decimal(value, fallback="0"):
     return Decimal(str(value))
 
 
+def _sanitizar_numero_str(value, default=None):
+    """Normaliza entradas numéricas em formato PT-BR (1.500,50) ou internacional (1500.50)."""
+    if value is None:
+        return default
+    if isinstance(value, (int, float, Decimal)):
+        return str(value)
+    s = str(value).strip()
+    if not s:
+        return default
+    s = s.replace("R$", "").replace(" ", "").strip()
+    if "," in s and "." in s:
+        # Ex: 1.500,50 -> 1500.50 (ou 1,500.50 -> 1500.50)
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        s = s.replace(",", ".")
+    return s
+
+
+def _normalizar_payload_transaction(raw_data: dict) -> dict:
+    data = dict(raw_data or {})
+    if data.get("asset_id") in ("", "null", "None", 0, "0"):
+        data["asset_id"] = None
+    if data.get("data_movimentacao") in ("", None):
+        data.pop("data_movimentacao", None)
+    if "quantidade" in data:
+        data["quantidade"] = _sanitizar_numero_str(data.get("quantidade"), default=None)
+    if "preco" in data:
+        data["preco"] = _sanitizar_numero_str(data.get("preco"), default=None)
+    if "taxas" in data:
+        data["taxas"] = _sanitizar_numero_str(data.get("taxas"), default="0")
+    if "valor_total" in data:
+        data["valor_total"] = _sanitizar_numero_str(data.get("valor_total"), default="0")
+    return data
+
+
 @bp_investimentos.route("/wallets", methods=["GET"])
 @jwt_required()
 def listar_wallets():
@@ -203,7 +241,7 @@ def listar_transactions():
 @bp_investimentos.route("/transactions", methods=["POST"])
 @jwt_required()
 def criar_transaction():
-    data = request.get_json() or {}
+    data = _normalizar_payload_transaction(request.get_json() or {})
     try:
         payload = transaction_schema.load(data)
     except Exception as err:
@@ -248,7 +286,7 @@ def criar_transaction():
 @jwt_required()
 def atualizar_transaction(tx_id):
     tx = InvestmentTransaction.query.get_or_404(tx_id)
-    data = request.get_json() or {}
+    data = _normalizar_payload_transaction(request.get_json() or {})
     try:
         payload = transaction_schema.load(data, partial=True)
     except Exception as err:
@@ -442,8 +480,17 @@ def dashboard_investimentos():
             if tx.data_movimentacao and tx.data_movimentacao.month == mes_atual and tx.data_movimentacao.year == ano_atual:
                 dividendos_mes += total
         elif tx.tipo == "Aporte":
+            if tx.asset_id:
+                saldo_por_ativo[tx.asset_id] += qty
+                custo_por_ativo[tx.asset_id] += total
             if tx.data_movimentacao and tx.data_movimentacao.month == mes_atual and tx.data_movimentacao.year == ano_atual:
                 aporte_mes += total
+        elif tx.tipo == "Resgate" and tx.asset_id:
+            if qty > 0:
+                saldo_por_ativo[tx.asset_id] -= qty
+            custo_por_ativo[tx.asset_id] -= total
+            if custo_por_ativo[tx.asset_id] < 0:
+                custo_por_ativo[tx.asset_id] = Decimal("0")
 
     RENDA_FIXA_TYPES = {"Tesouro Direto", "CDB", "LCI", "LCA", "Debêntures", "Previdência"}
 
@@ -458,7 +505,8 @@ def dashboard_investimentos():
 
     for asset in assets:
         qty = saldo_por_ativo.get(asset.id, Decimal("0"))
-        if qty <= 0:
+        custo = custo_por_ativo.get(asset.id, Decimal("0"))
+        if qty <= 0 and custo <= 0:
             continue
 
         quote = (
@@ -467,12 +515,11 @@ def dashboard_investimentos():
             .first()
         )
         preco = _to_decimal(quote.preco if quote else None, "0")
-        custo = custo_por_ativo.get(asset.id, Decimal("0"))
 
         # Para renda fixa ou ativos sem cotação online, assume custo como valor atual inicial se preco não estiver cotado
         eh_renda_fixa = asset.tipo in RENDA_FIXA_TYPES
-        if preco <= 0 and custo > 0:
-            preco = (custo / qty) if qty > 0 else Decimal("1")
+        if (preco <= 0 or qty <= 0) and custo > 0:
+            preco = (custo / qty) if qty > 0 else custo
             atual = custo
         else:
             atual = qty * preco

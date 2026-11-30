@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { X, ArrowDownLeft, ArrowUpRight, Sparkles, DollarSign, Calculator } from 'lucide-react'
+import { X, ArrowDownLeft, ArrowUpRight, Sparkles, DollarSign, Calculator, AlertCircle } from 'lucide-react'
 import type {
   InvestmentAsset,
   InvestmentTransaction,
@@ -7,6 +7,28 @@ import type {
   InvestmentTransactionType,
   InvestmentWallet,
 } from '@/shared/types/investimento'
+import { getErrorMessage } from '@/shared/utils/error'
+
+function normalizarNumeroInput(raw: string): string {
+  const s = raw.replace(/R\$/g, '').replace(/\s+/g, '').trim()
+  if (!s) return ''
+  if (s.includes(',') && s.includes('.')) {
+    if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+      return s.replace(/\./g, '').replace(',', '.')
+    }
+    return s.replace(/,/g, '')
+  }
+  if (s.includes(',')) {
+    return s.replace(',', '.')
+  }
+  return s
+}
+
+function parseNumeroInput(raw: string): number {
+  const norm = normalizarNumeroInput(raw)
+  if (!norm) return NaN
+  return Number(norm)
+}
 
 interface OperacaoModalProps {
   isOpen: boolean
@@ -51,9 +73,11 @@ export function OperacaoModal({
   const [corretora, setCorretora] = useState<string>('')
   const [observacoes, setObservacoes] = useState<string>('')
   const [loading, setLoading] = useState<boolean>(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
   // Sincronizar estado inicial ou edição
   useEffect(() => {
+    setErrorMsg(null)
     if (transactionToEdit) {
       setWalletId(transactionToEdit.wallet_id)
       setAssetId(transactionToEdit.asset_id)
@@ -66,7 +90,9 @@ export function OperacaoModal({
       setCorretora(transactionToEdit.corretora ?? '')
       setObservacoes(transactionToEdit.observacoes ?? '')
     } else {
-      setWalletId(initialWalletId || (wallets[0]?.id ?? 0))
+      const matchedAsset = initialAssetId ? assets.find((a) => a.id === initialAssetId) : null
+      const resolvedWalletId = matchedAsset?.wallet_id || initialWalletId || (wallets[0]?.id ?? 0)
+      setWalletId(resolvedWalletId)
       setAssetId(initialAssetId || null)
       setTipo('Compra')
       setDataMovimentacao(new Date().toISOString().slice(0, 10))
@@ -77,16 +103,16 @@ export function OperacaoModal({
       setCorretora('')
       setObservacoes('')
     }
-  }, [transactionToEdit, initialWalletId, initialAssetId, wallets, isOpen])
+  }, [transactionToEdit, initialWalletId, initialAssetId, wallets, assets, isOpen])
 
   // Filtrar ativos pertencentes à carteira selecionada
   const assetsOfWallet = assets.filter((a) => !walletId || a.wallet_id === walletId)
 
   // Cálculo automático do total
   const recalcularTotal = (qtdStr: string, precoStr: string, taxasStr: string, currentTipo: InvestmentTransactionType) => {
-    const q = parseFloat(qtdStr.replace(',', '.'))
-    const p = parseFloat(precoStr.replace(',', '.'))
-    const t = parseFloat(taxasStr.replace(',', '.')) || 0
+    const q = parseNumeroInput(qtdStr)
+    const p = parseNumeroInput(precoStr)
+    const t = parseNumeroInput(taxasStr) || 0
 
     if (!isNaN(q) && !isNaN(p) && q > 0 && p > 0) {
       let tot = q * p
@@ -116,7 +142,43 @@ export function OperacaoModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!walletId) return
+    setErrorMsg(null)
+
+    if (!walletId) {
+      setErrorMsg('Selecione ou cadastre uma carteira antes de registrar uma operação.')
+      return
+    }
+
+    const qtdNorm = normalizarNumeroInput(quantidade)
+    const precoNorm = normalizarNumeroInput(preco)
+    const taxasNorm = normalizarNumeroInput(taxas) || '0'
+    let totalNorm = normalizarNumeroInput(valorTotal)
+
+    if (qtdNorm && isNaN(Number(qtdNorm))) {
+      setErrorMsg('Quantidade inválida. Use apenas números (ex: 10 ou 10,5).')
+      return
+    }
+    if (precoNorm && isNaN(Number(precoNorm))) {
+      setErrorMsg('Preço unitário inválido. Use apenas números (ex: 34,50).')
+      return
+    }
+    if (isNaN(Number(taxasNorm))) {
+      setErrorMsg('Valor de taxas inválido.')
+      return
+    }
+
+    if (!totalNorm && qtdNorm && precoNorm) {
+      const q = Number(qtdNorm)
+      const p = Number(precoNorm)
+      const t = Number(taxasNorm) || 0
+      const calc = tipo === 'Venda' ? Math.max(0, q * p - t) : q * p + t
+      totalNorm = calc.toFixed(2)
+    }
+
+    if (!totalNorm || isNaN(Number(totalNorm)) || Number(totalNorm) <= 0) {
+      setErrorMsg('Informe um Valor Total válido maior que zero.')
+      return
+    }
 
     setLoading(true)
     try {
@@ -125,16 +187,18 @@ export function OperacaoModal({
         asset_id: assetId,
         tipo,
         data_movimentacao: dataMovimentacao,
-        quantidade: quantidade.trim() ? quantidade.replace(',', '.') : null,
-        preco: preco.trim() ? preco.replace(',', '.') : null,
-        taxas: taxas.trim() ? taxas.replace(',', '.') : '0',
-        valor_total: valorTotal.trim() ? valorTotal.replace(',', '.') : '0',
+        quantidade: qtdNorm || null,
+        preco: precoNorm || null,
+        taxas: taxasNorm,
+        valor_total: totalNorm,
         corretora: corretora.trim() || null,
         observacoes: observacoes.trim() || null,
       }
 
       await onSave(payload, transactionToEdit?.id)
       onClose()
+    } catch (err) {
+      setErrorMsg(getErrorMessage(err, 'Erro ao registrar operação. Verifique os dados informados.'))
     } finally {
       setLoading(false)
     }
@@ -170,7 +234,23 @@ export function OperacaoModal({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+        <form onSubmit={handleSubmit} noValidate className="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+          {wallets.length === 0 && (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                Nenhuma carteira cadastrada ainda. Clique em <strong>Carteiras</strong> no topo da página para criar sua primeira carteira antes de registrar movimentações.
+              </span>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-medium text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
           {/* Seletor de Tipo de Operação */}
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-[var(--color-muted)] uppercase tracking-wider">
@@ -281,8 +361,8 @@ export function OperacaoModal({
                 Quantidade
               </label>
               <input
-                type="number"
-                step="0.000001"
+                type="text"
+                inputMode="decimal"
                 placeholder="Ex: 100"
                 value={quantidade}
                 onChange={(e) => handleQtdChange(e.target.value)}
@@ -295,9 +375,9 @@ export function OperacaoModal({
                 Preço Unitário (R$)
               </label>
               <input
-                type="number"
-                step="0.000001"
-                placeholder="Ex: 34.50"
+                type="text"
+                inputMode="decimal"
+                placeholder="Ex: 34,50"
                 value={preco}
                 onChange={(e) => handlePrecoChange(e.target.value)}
                 className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-xs text-[var(--color-text)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
@@ -309,9 +389,9 @@ export function OperacaoModal({
                 Taxas / Custos (R$)
               </label>
               <input
-                type="number"
-                step="0.01"
-                placeholder="Ex: 4.90"
+                type="text"
+                inputMode="decimal"
+                placeholder="Ex: 4,90"
                 value={taxas}
                 onChange={(e) => handleTaxasChange(e.target.value)}
                 className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-xs text-[var(--color-text)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
@@ -330,8 +410,8 @@ export function OperacaoModal({
               </span>
             </div>
             <input
-              type="number"
-              step="0.01"
+              type="text"
+              inputMode="decimal"
               required
               placeholder="0,00"
               value={valorTotal}

@@ -260,7 +260,7 @@ export function InvestimentosPage() {
       {/* Toast flutuante */}
       {toast && (
         <div
-          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2 max-w-sm rounded-xl px-4 py-3 text-xs font-semibold text-white shadow-2xl animate-in slide-in-from-bottom-5 duration-200 ${
+          className={`fixed bottom-5 right-5 z-[60] flex items-center gap-2 max-w-sm rounded-xl px-4 py-3 text-xs font-semibold text-white shadow-2xl animate-in slide-in-from-bottom-5 duration-200 ${
             toast.type === 'ok' ? 'bg-emerald-600' : 'bg-rose-600'
           }`}
         >
