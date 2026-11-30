@@ -129,3 +129,58 @@ export interface EvolutionActionResponse {
   mensagem?: string
   erro?: string
 }
+
+export interface AlertaCompraAltaConfig {
+  ativo: boolean
+  valor_minimo: number
+  enviar_whatsapp: boolean
+  enviar_n8n: boolean
+}
+
+export interface AlertaMetaCategoriaConfig {
+  ativo: boolean
+  percentual_atencao: number
+  alertar_estouro: boolean
+  enviar_whatsapp: boolean
+  enviar_n8n: boolean
+}
+
+export interface AlertaAnomaliaConfig {
+  ativo: boolean
+  detectar_duplicidade: boolean
+  detectar_fora_padrao: boolean
+  multiplicador_media: number
+  enviar_whatsapp: boolean
+  enviar_n8n: boolean
+}
+
+export interface AlertaResumoSemanalConfig {
+  ativo: boolean
+  dia_semana: 'domingo' | 'segunda'
+  horario: string
+  incluir_top_categorias: boolean
+  incluir_contas_proximas: boolean
+  enviar_whatsapp: boolean
+  enviar_n8n: boolean
+}
+
+export interface AlertasWhatsAppRegras {
+  compra_alta: AlertaCompraAltaConfig
+  meta_categoria: AlertaMetaCategoriaConfig
+  anomalia: AlertaAnomaliaConfig
+  resumo_semanal: AlertaResumoSemanalConfig
+}
+
+export type AlertaWhatsAppTipo = 'compra_alta' | 'meta_categoria' | 'anomalia' | 'resumo_semanal'
+
+export interface AlertaWhatsAppTesteResponse {
+  ok: boolean
+  mensagem_enviada?: string
+  mensagem_previa?: string
+  erro?: string
+  resultado?: {
+    ok: boolean
+    whatsapp?: { ok: boolean; mensagem?: string; erro?: string } | null
+    n8n?: { ok: boolean; mensagem?: string; erro?: string } | null
+  }
+}

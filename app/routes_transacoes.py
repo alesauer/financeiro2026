@@ -116,6 +116,12 @@ def criar():
             data_atual += relativedelta(months=1)
         db.session.add_all(transacoes_geradas)
         db.session.commit()
+        try:
+            if transacoes_geradas:
+                from services.integrations import avaliar_alertas_nova_transacao
+                avaliar_alertas_nova_transacao(transacoes_geradas[0])
+        except Exception:
+            pass
         return jsonify(schemas.dump(transacoes_geradas)), 201
     else:
         transacao = Transacao(**validado)
@@ -132,6 +138,11 @@ def criar():
                 commit=False
             )
         db.session.commit()
+        try:
+            from services.integrations import avaliar_alertas_nova_transacao
+            avaliar_alertas_nova_transacao(transacao)
+        except Exception:
+            pass
         return jsonify(schema.dump(transacao)), 201
 
 @bp_transacoes.route("/", methods=["GET"])

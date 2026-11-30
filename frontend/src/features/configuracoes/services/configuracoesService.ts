@@ -1,6 +1,9 @@
 import { httpClient } from '@/shared/api/httpClient'
 import type {
   AlertasConfig,
+  AlertasWhatsAppRegras,
+  AlertaWhatsAppTesteResponse,
+  AlertaWhatsAppTipo,
   EmailsAlertaResponse,
   EvolutionActionResponse,
   EvolutionQrCodeResponse,
@@ -103,5 +106,22 @@ export const configuracoesService = {
     payload: { base_url?: string; api_key?: string; instance_name?: string },
   ) {
     return httpClient.post<EvolutionActionResponse>(`${BASE}/integracoes/whatsapp/desconectar`, payload, token)
+  },
+
+  getAlertasWhatsApp(token: string) {
+    return httpClient.get<AlertasWhatsAppRegras>(`${BASE}/alertas-whatsapp`, token)
+  },
+  saveAlertasWhatsApp(token: string, payload: AlertasWhatsAppRegras) {
+    return httpClient.put<AlertasWhatsAppRegras>(`${BASE}/alertas-whatsapp`, payload, token)
+  },
+  testarAlertaWhatsApp(token: string, tipo: AlertaWhatsAppTipo) {
+    return httpClient.post<AlertaWhatsAppTesteResponse>(`${BASE}/alertas-whatsapp/testar`, { tipo }, token)
+  },
+  previaResumoSemanal(token: string) {
+    return httpClient.post<AlertaWhatsAppTesteResponse>(
+      `${BASE}/alertas-whatsapp/resumo-semanal`,
+      { apenas_previa: true },
+      token,
+    )
   },
 }

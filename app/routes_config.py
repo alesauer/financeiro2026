@@ -19,6 +19,11 @@ from services.integrations import (
     conectar_ou_criar_instancia_evolution,
     enviar_mensagem_evolution,
     desconectar_instancia_evolution,
+    get_alertas_regras,
+    salvar_alertas_regras,
+    montar_resumo_semanal,
+    enviar_resumo_semanal,
+    testar_alerta_whatsapp,
 )
 
 logger = logging.getLogger(__name__)
@@ -720,4 +725,43 @@ def desconectar_whatsapp_evolution():
     payload = request.get_json(silent=True) or {}
     base_url, api_key, instance_name, _ = _resolver_credenciais_evolution(payload)
     res = desconectar_instancia_evolution(base_url, api_key, instance_name)
+    return jsonify(res), 200
+
+
+# =============================================================================
+# REGRAS DE ALERTAS WHATSAPP / N8N (#4, #5, #6, #10)
+# =============================================================================
+
+@bp_config.route("/alertas-whatsapp", methods=["GET"])
+@jwt_required()
+def get_alertas_whatsapp_route():
+    return jsonify(get_alertas_regras()), 200
+
+
+@bp_config.route("/alertas-whatsapp", methods=["PUT"])
+@jwt_required()
+def put_alertas_whatsapp_route():
+    payload = request.get_json(silent=True) or {}
+    atual = salvar_alertas_regras(payload)
+    return jsonify(atual), 200
+
+
+@bp_config.route("/alertas-whatsapp/testar", methods=["POST"])
+@jwt_required()
+def testar_alerta_whatsapp_route():
+    payload = request.get_json(silent=True) or {}
+    tipo = str(payload.get("tipo") or "").strip()
+    res = testar_alerta_whatsapp(tipo)
+    return jsonify(res), 200
+
+
+@bp_config.route("/alertas-whatsapp/resumo-semanal", methods=["POST"])
+@jwt_required()
+def resumo_semanal_route():
+    payload = request.get_json(silent=True) or {}
+    apenas_previa = bool(payload.get("apenas_previa", False))
+    if apenas_previa:
+        msg, dados = montar_resumo_semanal()
+        return jsonify({"ok": True, "mensagem_previa": msg, "dados": dados}), 200
+    res = enviar_resumo_semanal(forcar_envio=True)
     return jsonify(res), 200

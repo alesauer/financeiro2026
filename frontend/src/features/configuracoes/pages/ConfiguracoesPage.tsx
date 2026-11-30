@@ -33,6 +33,7 @@ import { getErrorMessage } from '@/shared/utils/error'
 import { OpenFinanceTab } from '../components/OpenFinanceTab'
 import { IATab } from '../components/IATab'
 import { IntegracoesTab } from '../components/IntegracoesTab'
+import { AlertasWhatsAppPanel } from '../components/AlertasWhatsAppPanel'
 
 type TabType = 'dados' | 'alertas' | 'backup' | 'recalculos' | 'openfinance' | 'ia' | 'integracoes' | 'sobre'
 
@@ -654,6 +655,13 @@ export function ConfiguracoesPage() {
           {/* ========================================================================= */}
           {activeTab === 'alertas' && (
             <div className="space-y-6">
+              {token && (
+                <AlertasWhatsAppPanel
+                  token={token}
+                  onOpenIntegracoes={() => setActiveTab('integracoes')}
+                />
+              )}
+
               <form onSubmit={handleSalvarAlertas} className="space-y-5 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
                 <div className="flex items-center justify-between border-b border-[var(--color-border)] pb-3">
                   <div>

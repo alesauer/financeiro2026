@@ -326,3 +326,4 @@ def desconectar_instancia_evolution(
         return {"ok": False, "erro": f"Evolution API retornou HTTP {resp.status_code} ao desconectar."}
     except Exception as err:
         return {"ok": False, "erro": f"Erro ao desconectar instância: {err}"}
+
