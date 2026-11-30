@@ -161,8 +161,8 @@ export function RendaVariavelTab({
                 onClick={() => setFilterTipo(tipo)}
                 className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all ${
                   isSelected
-                    ? 'bg-[var(--color-primary)] text-white shadow-xs'
-                    : 'bg-gray-100 text-[var(--color-muted)] hover:bg-gray-200 hover:text-[var(--color-text)] dark:bg-gray-800'
+                    ? 'bg-purple-600 text-white shadow-xs'
+                    : 'border border-slate-200/80 bg-slate-50 text-slate-600 hover:border-purple-200 hover:bg-purple-50 hover:text-purple-700'
                 }`}
               >
                 {tipo === 'todos' ? 'Todos' : tipo}

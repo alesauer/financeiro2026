@@ -438,7 +438,7 @@ export function InvestimentosPage() {
           <History className="h-4 w-4" />
           <span>Extrato de Movimentações</span>
           {txs.length > 0 && (
-            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-[var(--color-muted)] dark:bg-gray-800">
+            <span className="rounded-full bg-teal-500/10 px-2 py-0.5 text-[10px] font-bold text-teal-700">
               {txs.length}
             </span>
           )}

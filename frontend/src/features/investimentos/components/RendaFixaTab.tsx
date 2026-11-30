@@ -154,7 +154,7 @@ export function RendaFixaTab({
                 className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all ${
                   isSelected
                     ? 'bg-sky-600 text-white shadow-xs'
-                    : 'bg-gray-100 text-[var(--color-muted)] hover:bg-gray-200 hover:text-[var(--color-text)] dark:bg-gray-800'
+                    : 'border border-slate-200/80 bg-slate-50 text-slate-600 hover:border-sky-200 hover:bg-sky-50 hover:text-sky-700'
                 }`}
               >
                 {tipo === 'todos' ? 'Todos' : tipo}
