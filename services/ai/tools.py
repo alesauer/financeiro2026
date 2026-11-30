@@ -282,6 +282,149 @@ def consultar_lancamentos_recentes(termo_busca: Optional[str] = None, tipo: Opti
 
 
 # Mapeamento de execução
+def consultar_faturas_cartao(
+    mes: Optional[int] = None,
+    ano: Optional[int] = None,
+    cartao_nome: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Consulta as faturas de cartão de crédito (Nubank, C6, etc.) para o mês/ano de vencimento."""
+    from app.models import OpenFinanceContaMap, OpenFinanceFatura
+    from services.fatura_service import calcular_competencia_fatura, calcular_vencimento_fatura
+
+    hoje = date.today()
+    mes = mes or hoje.month
+    ano = ano or hoje.year
+    comp_alvo = date(ano, mes, 1)
+
+    formas_q = FormaPagamento.query.filter(FormaPagamento.cartao_credito.is_(True), FormaPagamento.ativo.is_(True))
+    if cartao_nome:
+        formas_q = formas_q.filter(FormaPagamento.nome.ilike(f"%{cartao_nome}%"))
+    formas = formas_q.all()
+
+    faturas = []
+    total_geral = 0.0
+    for forma in formas:
+        dia_fech = forma.dia_fechamento or 25
+        dia_venc = forma.dia_vencimento or 5
+        venc = calcular_vencimento_fatura(comp_alvo, dia_fech, dia_venc)
+
+        # Verifica fatura oficial primeiro
+        fatura_oficial = (
+            OpenFinanceFatura.query.join(OpenFinanceContaMap)
+            .filter(
+                OpenFinanceContaMap.forma_pagamento_id == forma.id,
+                OpenFinanceFatura.competencia == comp_alvo,
+            )
+            .first()
+        )
+
+        # Soma lançamentos da competência
+        txs = Transacao.query.filter(
+            Transacao.forma_pagamento_id == forma.id,
+            Transacao.competencia_fatura == comp_alvo,
+            Transacao.tipo.in_(["Despesa", "Receita"]),
+        ).all()
+
+        soma_tx = 0.0
+        for t in txs:
+            v = float(t.valor_parcela if (t.parcelado and t.valor_parcela is not None) else (t.valor or 0))
+            soma_tx += (-abs(v) if t.tipo == "Receita" else v)
+
+        if not fatura_oficial and not txs:
+            continue
+
+        valor_final = round(float(fatura_oficial.valor_total), 2) if fatura_oficial else round(soma_tx, 2)
+        status = (
+            fatura_oficial.status
+            if fatura_oficial
+            else ("Pago" if all((t.status or "").lower() == "pago" for t in txs) else "Pendente")
+        )
+        total_geral += valor_final
+        venc_dt = fatura_oficial.data_vencimento if (fatura_oficial and fatura_oficial.data_vencimento) else venc
+        faturas.append({
+            "cartao": forma.nome,
+            "competencia": f"{mes:02d}/{ano}",
+            "vencimento": venc_dt.strftime("%d/%m/%Y") if venc_dt else None,
+            "valor_total": valor_final,
+            "origem_oficial": bool(fatura_oficial),
+            "qtd_lancamentos": len(txs),
+            "status": status,
+        })
+
+    return {
+        "mes": mes,
+        "ano": ano,
+        "total_faturas": round(total_geral, 2),
+        "faturas": faturas,
+    }
+
+
+def consultar_resumo_investimentos() -> Dict[str, Any]:
+    """Retorna o patrimônio consolidado em investimentos (Renda Fixa e Renda Variável) e lista de ativos."""
+    from app.models import InvestmentAsset, InvestmentQuote, InvestmentTransaction, InvestmentWallet
+
+    wallets = InvestmentWallet.query.all()
+    assets = InvestmentAsset.query.all()
+    if not assets:
+        return {"patrimonio_total": 0.0, "valor_investido": 0.0, "ativos": [], "carteiras": [w.nome for w in wallets]}
+
+    txs = InvestmentTransaction.query.all()
+    saldo_qty: Dict[int, float] = {}
+    custo_map: Dict[int, float] = {}
+    for tx in txs:
+        if not tx.asset_id:
+            continue
+        q = float(tx.quantidade or 0)
+        tot = float(tx.valor_total or 0)
+        saldo_qty.setdefault(tx.asset_id, 0.0)
+        custo_map.setdefault(tx.asset_id, 0.0)
+        if tx.tipo in ("Compra", "Aporte"):
+            saldo_qty[tx.asset_id] += q
+            custo_map[tx.asset_id] += tot
+        elif tx.tipo in ("Venda", "Resgate"):
+            saldo_qty[tx.asset_id] -= q
+            custo_map[tx.asset_id] = max(0.0, custo_map[tx.asset_id] - tot)
+
+    renda_fixa_types = {"Tesouro Direto", "CDB", "LCI", "LCA", "Debêntures", "Previdência"}
+    patrimonio_total = 0.0
+    valor_investido = 0.0
+    patrimonio_rf = 0.0
+    patrimonio_rv = 0.0
+    ativos_resumo = []
+
+    for a in assets:
+        q = saldo_qty.get(a.id, 0.0)
+        custo = custo_map.get(a.id, 0.0)
+        if q <= 0 and custo <= 0:
+            continue
+        quote = InvestmentQuote.query.filter_by(asset_id=a.id).order_by(InvestmentQuote.cotado_em.desc()).first()
+        preco = float(quote.preco) if (quote and quote.preco) else 0.0
+        atual = custo if (preco <= 0 or q <= 0) else (q * preco)
+        patrimonio_total += atual
+        valor_investido += custo
+        if a.tipo in renda_fixa_types:
+            patrimonio_rf += atual
+        else:
+            patrimonio_rv += atual
+        ativos_resumo.append({
+            "codigo": a.codigo,
+            "nome": a.nome,
+            "tipo": a.tipo,
+            "valor_investido": round(custo, 2),
+            "valor_atual": round(atual, 2),
+        })
+
+    ativos_resumo.sort(key=lambda x: x["valor_atual"], reverse=True)
+    return {
+        "patrimonio_total": round(patrimonio_total, 2),
+        "valor_investido": round(valor_investido, 2),
+        "patrimonio_renda_fixa": round(patrimonio_rf, 2),
+        "patrimonio_renda_variavel": round(patrimonio_rv, 2),
+        "quantidade_ativos": len(ativos_resumo),
+        "ativos": ativos_resumo[:10],
+    }
+
+
 TOOL_FUNCTIONS = {
     "consultar_resumo_financeiro": consultar_resumo_financeiro,
     "consultar_despesas_por_categoria": consultar_despesas_por_categoria,
@@ -290,6 +433,8 @@ TOOL_FUNCTIONS = {
     "consultar_metas_orcamento": consultar_metas_orcamento,
     "consultar_gastos_recorrentes": consultar_gastos_recorrentes,
     "consultar_lancamentos_recentes": consultar_lancamentos_recentes,
+    "consultar_faturas_cartao": consultar_faturas_cartao,
+    "consultar_resumo_investimentos": consultar_resumo_investimentos,
 }
 
 # Definições de tools para a OpenAI
@@ -394,6 +539,32 @@ OPENAI_TOOLS = [
                     "tipo": {"type": "string", "description": "'Receita', 'Despesa' ou 'Investimento'"},
                     "limite": {"type": "integer", "description": "Quantidade máxima de registros"}
                 }
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "consultar_faturas_cartao",
+            "description": "Consulta o valor, vencimento e status das faturas de cartão de crédito (ex: Nubank, C6) para um mês/ano.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "mes": {"type": "integer", "description": "Mês de vencimento da fatura (1-12)"},
+                    "ano": {"type": "integer", "description": "Ano de vencimento (ex: 2026)"},
+                    "cartao_nome": {"type": "string", "description": "Nome opcional do cartão (ex: 'Nubank', 'C6')"}
+                }
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "consultar_resumo_investimentos",
+            "description": "Retorna o patrimônio consolidado em investimentos (Renda Fixa e Renda Variável) e os principais ativos da carteira.",
+            "parameters": {
+                "type": "object",
+                "properties": {}
             }
         }
     }

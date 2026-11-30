@@ -19,11 +19,14 @@ from services.integrations import (
     conectar_ou_criar_instancia_evolution,
     enviar_mensagem_evolution,
     desconectar_instancia_evolution,
+    configurar_webhook_evolution,
     get_alertas_regras,
     salvar_alertas_regras,
     montar_resumo_semanal,
     enviar_resumo_semanal,
     testar_alerta_whatsapp,
+    get_bot_config,
+    salvar_bot_config,
 )
 
 logger = logging.getLogger(__name__)
@@ -764,4 +767,45 @@ def resumo_semanal_route():
         msg, dados = montar_resumo_semanal()
         return jsonify({"ok": True, "mensagem_previa": msg, "dados": dados}), 200
     res = enviar_resumo_semanal(forcar_envio=True)
+    return jsonify(res), 200
+
+
+# =============================================================================
+# BOT FINANCEIRO CONVERSACIONAL NO WHATSAPP (FASE 1)
+# =============================================================================
+
+@bp_config.route("/whatsapp-bot", methods=["GET"])
+@jwt_required()
+def get_whatsapp_bot_route():
+    cfg = get_bot_config()
+    base = cfg["public_base_url"] or request.host_url.rstrip("/")
+    cfg["webhook_url_completo"] = f"{base}/api/webhooks/whatsapp/{cfg['webhook_secret']}"
+    return jsonify(cfg), 200
+
+
+@bp_config.route("/whatsapp-bot", methods=["PUT"])
+@jwt_required()
+def put_whatsapp_bot_route():
+    payload = request.get_json(silent=True) or {}
+    cfg = salvar_bot_config(payload)
+    base = cfg["public_base_url"] or request.host_url.rstrip("/")
+    cfg["webhook_url_completo"] = f"{base}/api/webhooks/whatsapp/{cfg['webhook_secret']}"
+    return jsonify(cfg), 200
+
+
+@bp_config.route("/whatsapp-bot/configurar-webhook", methods=["POST"])
+@jwt_required()
+def configurar_webhook_bot_route():
+    payload = request.get_json(silent=True) or {}
+    if payload:
+        bot_cfg = salvar_bot_config(payload)
+    else:
+        bot_cfg = get_bot_config()
+
+    base_publica = (bot_cfg.get("public_base_url") or request.host_url.rstrip("/")).rstrip("/")
+    webhook_url = f"{base_publica}/api/webhooks/whatsapp/{bot_cfg['webhook_secret']}"
+
+    base_url, api_key, instance_name, _ = _resolver_credenciais_evolution(payload)
+    res = configurar_webhook_evolution(base_url, api_key, instance_name, webhook_url)
+    res["webhook_url_completo"] = webhook_url
     return jsonify(res), 200

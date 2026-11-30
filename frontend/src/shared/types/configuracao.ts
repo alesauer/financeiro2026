@@ -184,3 +184,20 @@ export interface AlertaWhatsAppTesteResponse {
     n8n?: { ok: boolean; mensagem?: string; erro?: string } | null
   }
 }
+
+export interface WhatsAppBotConfig {
+  ativo: boolean
+  webhook_secret: string
+  webhook_url_completo?: string
+  public_base_url: string
+  numeros_autorizados: string[]
+  modo_proprio_numero: boolean
+  prefixo: string
+}
+
+export interface WhatsAppBotWebhookResponse {
+  ok: boolean
+  webhook_url_completo?: string
+  mensagem?: string
+  erro?: string
+}

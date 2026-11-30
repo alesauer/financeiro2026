@@ -327,3 +327,103 @@ def desconectar_instancia_evolution(
     except Exception as err:
         return {"ok": False, "erro": f"Erro ao desconectar instância: {err}"}
 
+
+def configurar_webhook_evolution(
+    base_url: str,
+    api_key: str,
+    instance_name: str,
+    webhook_url: str,
+    timeout: int = 12,
+) -> Dict[str, Any]:
+    """Configura o webhook MESSAGES_UPSERT na Evolution API v2 (com fallback v1)."""
+    erro = _validar_credenciais(base_url, api_key, instance_name)
+    if erro:
+        return {"ok": False, "erro": erro}
+
+    wh_url = (webhook_url or "").strip()
+    if not wh_url or not (wh_url.startswith("http://") or wh_url.startswith("https://")):
+        return {"ok": False, "erro": "Informe uma URL pública válida para o webhook (http:// ou https://)."}
+
+    url_base = _normalizar_base_url(base_url)
+    inst = quote(instance_name.strip(), safe="")
+    headers = _headers_evolution(api_key)
+
+    # Formato Evolution API v2
+    payload_v2 = {
+        "webhook": {
+            "enabled": True,
+            "url": wh_url,
+            "webhookByEvents": False,
+            "webhookBase64": False,
+            "events": ["MESSAGES_UPSERT"],
+        }
+    }
+    try:
+        resp = requests.post(
+            f"{url_base}/webhook/set/{inst}",
+            json=payload_v2,
+            headers=headers,
+            timeout=timeout,
+        )
+        if 200 <= resp.status_code < 300:
+            return {
+                "ok": True,
+                "status_code": resp.status_code,
+                "webhook_url": wh_url,
+                "mensagem": "Webhook configurado com sucesso na Evolution API! O bot já está pronto para receber mensagens.",
+            }
+
+        # Fallback formato Evolution API v1
+        payload_v1 = {
+            "enabled": True,
+            "url": wh_url,
+            "webhook_by_events": False,
+            "events": ["MESSAGES_UPSERT"],
+        }
+        resp_v1 = requests.post(
+            f"{url_base}/webhook/set/{inst}",
+            json=payload_v1,
+            headers=headers,
+            timeout=timeout,
+        )
+        if 200 <= resp_v1.status_code < 300:
+            return {
+                "ok": True,
+                "status_code": resp_v1.status_code,
+                "webhook_url": wh_url,
+                "mensagem": "Webhook configurado com sucesso na Evolution API!",
+            }
+
+        data = resp.text[:250] if resp.text else ""
+        return {
+            "ok": False,
+            "status_code": resp.status_code,
+            "erro": f"Evolution API retornou HTTP {resp.status_code}: {data}",
+        }
+    except Exception as err:
+        logger.exception("Erro ao configurar webhook Evolution API")
+        return {"ok": False, "erro": f"Erro ao configurar webhook: {err}"}
+
+
+def enviar_presenca_digitando_evolution(
+    base_url: str,
+    api_key: str,
+    instance_name: str,
+    numero: str,
+) -> None:
+    """Envia status 'digitando...' (composing) no WhatsApp de forma best-effort."""
+    try:
+        numero_limpo = _normalizar_numero_whatsapp(numero)
+        if not numero_limpo:
+            return
+        url_base = _normalizar_base_url(base_url)
+        inst = quote(instance_name.strip(), safe="")
+        requests.post(
+            f"{url_base}/chat/sendPresence/{inst}",
+            json={"number": numero_limpo, "presence": "composing", "delay": 1200},
+            headers=_headers_evolution(api_key),
+            timeout=4,
+        )
+    except Exception:
+        pass
+

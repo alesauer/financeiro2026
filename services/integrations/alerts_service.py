@@ -495,3 +495,4 @@ def testar_alerta_whatsapp(tipo: str) -> Dict[str, Any]:
         return {"mensagem_enviada": msg, "resultado": res, "ok": res.get("ok", False)}
 
     return {"ok": False, "erro": f"Tipo de alerta inválido: '{tipo}'. Use compra_alta, meta_categoria, anomalia ou resumo_semanal."}
+

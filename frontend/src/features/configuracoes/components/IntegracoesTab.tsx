@@ -23,6 +23,7 @@ import type {
   N8nTestarResponse,
 } from '@/shared/types/configuracao'
 import { getErrorMessage } from '@/shared/utils/error'
+import { WhatsAppBotCard } from './WhatsAppBotCard'
 
 interface IntegracoesTabProps {
   token: string
@@ -604,7 +605,12 @@ export function IntegracoesTab({ token }: IntegracoesTabProps) {
       </div>
 
       {/* ================================================================= */}
-      {/* CARD 2: INTEGRAÇÃO VIA N8N (WEBHOOKS) */}
+      {/* CARD 2: BOT CONVERSACIONAL NO WHATSAPP (FASE 1) */}
+      {/* ================================================================= */}
+      <WhatsAppBotCard token={token} evolutionConfig={config.whatsapp.evolution} />
+
+      {/* ================================================================= */}
+      {/* CARD 3: INTEGRAÇÃO VIA N8N (WEBHOOKS) */}
       {/* ================================================================= */}
       <div className="rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] pb-4">

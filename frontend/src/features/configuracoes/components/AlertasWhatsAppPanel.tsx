@@ -753,3 +753,4 @@ export function AlertasWhatsAppPanel({ token, onOpenIntegracoes }: AlertasWhatsA
     </div>
   )
 }
+

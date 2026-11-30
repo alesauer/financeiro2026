@@ -16,6 +16,8 @@ import type {
   LimparDadosResponse,
   N8nTestarResponse,
   SobreSistemaConfig,
+  WhatsAppBotConfig,
+  WhatsAppBotWebhookResponse,
 } from '@/shared/types/configuracao'
 
 const BASE = '/api/config'
@@ -121,6 +123,26 @@ export const configuracoesService = {
     return httpClient.post<AlertaWhatsAppTesteResponse>(
       `${BASE}/alertas-whatsapp/resumo-semanal`,
       { apenas_previa: true },
+      token,
+    )
+  },
+
+  getWhatsAppBot(token: string) {
+    return httpClient.get<WhatsAppBotConfig>(`${BASE}/whatsapp-bot`, token)
+  },
+  saveWhatsAppBot(
+    token: string,
+    payload: Partial<WhatsAppBotConfig> & { regenerar_secret?: boolean },
+  ) {
+    return httpClient.put<WhatsAppBotConfig>(`${BASE}/whatsapp-bot`, payload, token)
+  },
+  configurarWebhookWhatsAppBot(
+    token: string,
+    payload: Partial<WhatsAppBotConfig> & { base_url?: string; api_key?: string; instance_name?: string },
+  ) {
+    return httpClient.post<WhatsAppBotWebhookResponse>(
+      `${BASE}/whatsapp-bot/configurar-webhook`,
+      payload,
       token,
     )
   },
