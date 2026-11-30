@@ -2,11 +2,16 @@ import { httpClient } from '@/shared/api/httpClient'
 import type {
   AlertasConfig,
   EmailsAlertaResponse,
+  EvolutionActionResponse,
+  EvolutionQrCodeResponse,
+  EvolutionStatusResponse,
   IAConfig,
   IATestarPayload,
   IATestarResponse,
+  IntegracoesConfig,
   LimparDadosPayload,
   LimparDadosResponse,
+  N8nTestarResponse,
   SobreSistemaConfig,
 } from '@/shared/types/configuracao'
 
@@ -61,5 +66,42 @@ export const configuracoesService = {
   },
   testarIA(token: string, payload: IATestarPayload) {
     return httpClient.post<IATestarResponse>(`${BASE}/ia-testar`, payload, token)
+  },
+
+  getIntegracoes(token: string) {
+    return httpClient.get<IntegracoesConfig>(`${BASE}/integracoes`, token)
+  },
+  saveIntegracoes(token: string, payload: Partial<IntegracoesConfig>) {
+    return httpClient.put<IntegracoesConfig>(`${BASE}/integracoes`, payload, token)
+  },
+  testarN8n(
+    token: string,
+    payload: { webhook_url?: string; auth_tipo?: string; auth_header?: string; auth_token?: string },
+  ) {
+    return httpClient.post<N8nTestarResponse>(`${BASE}/integracoes/n8n/testar`, payload, token)
+  },
+  statusWhatsAppEvolution(
+    token: string,
+    payload: { base_url?: string; api_key?: string; instance_name?: string },
+  ) {
+    return httpClient.post<EvolutionStatusResponse>(`${BASE}/integracoes/whatsapp/status`, payload, token)
+  },
+  qrcodeWhatsAppEvolution(
+    token: string,
+    payload: { base_url?: string; api_key?: string; instance_name?: string },
+  ) {
+    return httpClient.post<EvolutionQrCodeResponse>(`${BASE}/integracoes/whatsapp/qrcode`, payload, token)
+  },
+  testarMensagemWhatsApp(
+    token: string,
+    payload: { base_url?: string; api_key?: string; instance_name?: string; numero?: string; mensagem?: string },
+  ) {
+    return httpClient.post<EvolutionActionResponse>(`${BASE}/integracoes/whatsapp/testar-mensagem`, payload, token)
+  },
+  desconectarWhatsAppEvolution(
+    token: string,
+    payload: { base_url?: string; api_key?: string; instance_name?: string },
+  ) {
+    return httpClient.post<EvolutionActionResponse>(`${BASE}/integracoes/whatsapp/desconectar`, payload, token)
   },
 }

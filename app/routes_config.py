@@ -13,6 +13,13 @@ from services.ai.client import (
     ensure_no_proxy,
     DEEPSEEK_BASE_URL,
 )
+from services.integrations import (
+    testar_webhook_n8n,
+    verificar_status_evolution,
+    conectar_ou_criar_instancia_evolution,
+    enviar_mensagem_evolution,
+    desconectar_instancia_evolution,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -487,3 +494,230 @@ def testar_ia_route():
             "mensagem": f"Falha na conexão com {provedor.upper()}: {err_msg}",
             "tempo_ms": tempo_ms
         }), 200
+
+
+# =============================================================================
+# INTEGRAÇÕES EXTERNAS (n8n + WhatsApp via Evolution API)
+# =============================================================================
+
+KEY_INTEGRACOES_CONFIG = "integracoes_config"
+
+_INTEGRACOES_DEFAULT = {
+    "n8n": {
+        "ativo": False,
+        "webhook_url": "",
+        "auth_tipo": "none",  # none | bearer | header
+        "auth_header": "X-API-Key",
+        "auth_token": "",
+        "eventos": {
+            "nova_transacao": True,
+            "alerta_vencimento": True,
+            "fechamento_fatura": True,
+            "anomalia_gasto": False,
+        },
+    },
+    "whatsapp": {
+        "ativo": False,
+        "provedor": "evolution",
+        "numero_padrao": "",
+        "evolution": {
+            "base_url": "",
+            "api_key": "",
+            "instance_name": "maluki-financeiro",
+        },
+    },
+}
+
+
+def _mascarar_segredo(valor: str) -> str:
+    s = (valor or "").strip()
+    if not s:
+        return ""
+    if len(s) <= 6:
+        return "*" * len(s)
+    return f"{s[:3]}{'*' * 8}{s[-4:]}"
+
+
+def _eh_mascarado(valor: str) -> bool:
+    return "****" in (valor or "")
+
+
+def _get_integracoes_raw() -> dict:
+    raw = _get_config_value(KEY_INTEGRACOES_CONFIG, default_json=json.dumps(_INTEGRACOES_DEFAULT))
+    try:
+        data = json.loads(raw) if raw else {}
+    except Exception:
+        data = {}
+
+    n8n_in = data.get("n8n") or {}
+    ev_in = (n8n_in.get("eventos") or {}) if isinstance(n8n_in, dict) else {}
+    wpp_in = data.get("whatsapp") or {}
+    evo_in = (wpp_in.get("evolution") or {}) if isinstance(wpp_in, dict) else {}
+
+    return {
+        "n8n": {
+            "ativo": bool(n8n_in.get("ativo", False)),
+            "webhook_url": str(n8n_in.get("webhook_url") or ""),
+            "auth_tipo": str(n8n_in.get("auth_tipo") or "none"),
+            "auth_header": str(n8n_in.get("auth_header") or "X-API-Key"),
+            "auth_token": str(n8n_in.get("auth_token") or ""),
+            "eventos": {
+                "nova_transacao": bool(ev_in.get("nova_transacao", True)),
+                "alerta_vencimento": bool(ev_in.get("alerta_vencimento", True)),
+                "fechamento_fatura": bool(ev_in.get("fechamento_fatura", True)),
+                "anomalia_gasto": bool(ev_in.get("anomalia_gasto", False)),
+            },
+        },
+        "whatsapp": {
+            "ativo": bool(wpp_in.get("ativo", False)),
+            "provedor": str(wpp_in.get("provedor") or "evolution"),
+            "numero_padrao": str(wpp_in.get("numero_padrao") or ""),
+            "evolution": {
+                "base_url": str(evo_in.get("base_url") or ""),
+                "api_key": str(evo_in.get("api_key") or ""),
+                "instance_name": str(evo_in.get("instance_name") or "maluki-financeiro"),
+            },
+        },
+    }
+
+
+def _serializar_integracoes_publico(cfg: dict) -> dict:
+    return {
+        "n8n": {
+            **cfg["n8n"],
+            "auth_token": _mascarar_segredo(cfg["n8n"]["auth_token"]),
+            "auth_token_configurado": bool(cfg["n8n"]["auth_token"]),
+        },
+        "whatsapp": {
+            **cfg["whatsapp"],
+            "evolution": {
+                **cfg["whatsapp"]["evolution"],
+                "api_key": _mascarar_segredo(cfg["whatsapp"]["evolution"]["api_key"]),
+                "api_key_configurada": bool(cfg["whatsapp"]["evolution"]["api_key"]),
+            },
+        },
+    }
+
+
+@bp_config.route("/integracoes", methods=["GET"])
+@jwt_required()
+def get_integracoes_config():
+    cfg = _get_integracoes_raw()
+    return jsonify(_serializar_integracoes_publico(cfg)), 200
+
+
+@bp_config.route("/integracoes", methods=["PUT"])
+@jwt_required()
+def put_integracoes_config():
+    payload = request.get_json(silent=True) or {}
+    atual = _get_integracoes_raw()
+
+    if "n8n" in payload and isinstance(payload["n8n"], dict):
+        n8n_p = payload["n8n"]
+        atual["n8n"]["ativo"] = bool(n8n_p.get("ativo", atual["n8n"]["ativo"]))
+        if "webhook_url" in n8n_p:
+            atual["n8n"]["webhook_url"] = str(n8n_p.get("webhook_url") or "").strip()
+        if "auth_tipo" in n8n_p:
+            atual["n8n"]["auth_tipo"] = str(n8n_p.get("auth_tipo") or "none").strip().lower()
+        if "auth_header" in n8n_p:
+            atual["n8n"]["auth_header"] = str(n8n_p.get("auth_header") or "X-API-Key").strip()
+        if "auth_token" in n8n_p:
+            token_novo = str(n8n_p.get("auth_token") or "").strip()
+            if not _eh_mascarado(token_novo):
+                atual["n8n"]["auth_token"] = token_novo
+        if isinstance(n8n_p.get("eventos"), dict):
+            for k in ("nova_transacao", "alerta_vencimento", "fechamento_fatura", "anomalia_gasto"):
+                if k in n8n_p["eventos"]:
+                    atual["n8n"]["eventos"][k] = bool(n8n_p["eventos"][k])
+
+    if "whatsapp" in payload and isinstance(payload["whatsapp"], dict):
+        wpp_p = payload["whatsapp"]
+        atual["whatsapp"]["ativo"] = bool(wpp_p.get("ativo", atual["whatsapp"]["ativo"]))
+        if "provedor" in wpp_p:
+            atual["whatsapp"]["provedor"] = str(wpp_p.get("provedor") or "evolution").strip().lower()
+        if "numero_padrao" in wpp_p:
+            atual["whatsapp"]["numero_padrao"] = str(wpp_p.get("numero_padrao") or "").strip()
+        if isinstance(wpp_p.get("evolution"), dict):
+            evo_p = wpp_p["evolution"]
+            if "base_url" in evo_p:
+                atual["whatsapp"]["evolution"]["base_url"] = str(evo_p.get("base_url") or "").strip().rstrip("/")
+            if "instance_name" in evo_p:
+                atual["whatsapp"]["evolution"]["instance_name"] = str(evo_p.get("instance_name") or "").strip()
+            if "api_key" in evo_p:
+                key_nova = str(evo_p.get("api_key") or "").strip()
+                if not _eh_mascarado(key_nova):
+                    atual["whatsapp"]["evolution"]["api_key"] = key_nova
+
+    _set_config_value(KEY_INTEGRACOES_CONFIG, json.dumps(atual))
+    return jsonify(_serializar_integracoes_publico(atual)), 200
+
+
+@bp_config.route("/integracoes/n8n/testar", methods=["POST"])
+@jwt_required()
+def testar_integracao_n8n():
+    payload = request.get_json(silent=True) or {}
+    cfg = _get_integracoes_raw()["n8n"]
+
+    url = str(payload.get("webhook_url") or cfg["webhook_url"]).strip()
+    auth_tipo = str(payload.get("auth_tipo") or cfg["auth_tipo"]).strip().lower()
+    auth_header = str(payload.get("auth_header") or cfg["auth_header"]).strip()
+    token_in = str(payload.get("auth_token") or "").strip()
+    auth_token = cfg["auth_token"] if (not token_in or _eh_mascarado(token_in)) else token_in
+
+    res = testar_webhook_n8n(
+        url=url,
+        auth_tipo=auth_tipo,
+        auth_header=auth_header,
+        auth_token=auth_token,
+    )
+    return jsonify(res), 200
+
+
+def _resolver_credenciais_evolution(payload: dict) -> tuple[str, str, str, str]:
+    cfg = _get_integracoes_raw()["whatsapp"]
+    evo = cfg["evolution"]
+    base_url = str(payload.get("base_url") or evo["base_url"]).strip().rstrip("/")
+    instance_name = str(payload.get("instance_name") or evo["instance_name"]).strip()
+    key_in = str(payload.get("api_key") or "").strip()
+    api_key = evo["api_key"] if (not key_in or _eh_mascarado(key_in)) else key_in
+    numero = str(payload.get("numero") or cfg["numero_padrao"]).strip()
+    return base_url, api_key, instance_name, numero
+
+
+@bp_config.route("/integracoes/whatsapp/status", methods=["POST"])
+@jwt_required()
+def status_whatsapp_evolution():
+    payload = request.get_json(silent=True) or {}
+    base_url, api_key, instance_name, _ = _resolver_credenciais_evolution(payload)
+    res = verificar_status_evolution(base_url, api_key, instance_name)
+    return jsonify(res), 200
+
+
+@bp_config.route("/integracoes/whatsapp/qrcode", methods=["POST"])
+@jwt_required()
+def qrcode_whatsapp_evolution():
+    payload = request.get_json(silent=True) or {}
+    base_url, api_key, instance_name, _ = _resolver_credenciais_evolution(payload)
+    res = conectar_ou_criar_instancia_evolution(base_url, api_key, instance_name)
+    return jsonify(res), 200
+
+
+@bp_config.route("/integracoes/whatsapp/testar-mensagem", methods=["POST"])
+@jwt_required()
+def testar_mensagem_whatsapp_evolution():
+    payload = request.get_json(silent=True) or {}
+    base_url, api_key, instance_name, numero = _resolver_credenciais_evolution(payload)
+    texto = str(payload.get("mensagem") or "").strip() or (
+        "✅ *Maluki Organiza* — Integração com WhatsApp (Evolution API) configurada e funcionando com sucesso!"
+    )
+    res = enviar_mensagem_evolution(base_url, api_key, instance_name, numero, texto)
+    return jsonify(res), 200
+
+
+@bp_config.route("/integracoes/whatsapp/desconectar", methods=["POST"])
+@jwt_required()
+def desconectar_whatsapp_evolution():
+    payload = request.get_json(silent=True) or {}
+    base_url, api_key, instance_name, _ = _resolver_credenciais_evolution(payload)
+    res = desconectar_instancia_evolution(base_url, api_key, instance_name)
+    return jsonify(res), 200

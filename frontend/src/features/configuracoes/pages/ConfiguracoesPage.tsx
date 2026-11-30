@@ -9,6 +9,7 @@ import {
   Download,
   FileSpreadsheet,
   Info,
+  Plug,
   Plus,
   RefreshCw,
   Server,
@@ -31,8 +32,9 @@ import type { FormaPagamento } from '@/shared/types/formaPagamento'
 import { getErrorMessage } from '@/shared/utils/error'
 import { OpenFinanceTab } from '../components/OpenFinanceTab'
 import { IATab } from '../components/IATab'
+import { IntegracoesTab } from '../components/IntegracoesTab'
 
-type TabType = 'dados' | 'alertas' | 'backup' | 'recalculos' | 'openfinance' | 'ia' | 'sobre'
+type TabType = 'dados' | 'alertas' | 'backup' | 'recalculos' | 'openfinance' | 'ia' | 'integracoes' | 'sobre'
 
 export function ConfiguracoesPage() {
   const { token, user } = useAuth()
@@ -428,6 +430,19 @@ export function ConfiguracoesPage() {
 
         <button
           type="button"
+          onClick={() => setActiveTab('integracoes')}
+          className={`inline-flex items-center gap-2 rounded-[var(--radius-sm)] px-3 py-2 transition ${
+            activeTab === 'integracoes'
+              ? 'bg-[var(--color-primary)] text-white shadow-xs'
+              : 'text-[var(--color-muted)] hover:bg-[var(--color-bg)] hover:text-[var(--color-text)]'
+          }`}
+        >
+          <Plug className="h-4 w-4 text-emerald-500" />
+          Integrações
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('sobre')}
           className={`inline-flex items-center gap-2 rounded-[var(--radius-sm)] px-3 py-2 transition ${
             activeTab === 'sobre'
@@ -813,6 +828,13 @@ export function ConfiguracoesPage() {
           {/* ========================================================================= */}
           {activeTab === 'ia' && (
             <IATab token={token} />
+          )}
+
+          {/* ========================================================================= */}
+          {/* ABA 7: INTEGRAÇÕES (N8N + WHATSAPP EVOLUTION API) */}
+          {/* ========================================================================= */}
+          {activeTab === 'integracoes' && token && (
+            <IntegracoesTab token={token} />
           )}
 
           {/* ========================================================================= */}
