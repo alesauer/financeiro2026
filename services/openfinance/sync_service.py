@@ -166,7 +166,7 @@ def resolver_competencia_transacao_cartao(
         except Exception:
             tx_post_dt = data_tx
 
-        if fechamento_max and (tx_post_dt > fechamento_max or (fechamento_max - data_tx).days <= 5):
+        if fechamento_max and tx_post_dt > fechamento_max:
             comp = add_meses_competencia(max_closed_comp, 1)
 
     if is_parcelado and comp:
