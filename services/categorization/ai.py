@@ -30,6 +30,8 @@ def classificar_com_ia(
             ...
         ]
     """
+    global _invalid_api_key
+
     if not descricoes:
         return []
 
@@ -43,6 +45,11 @@ def classificar_com_ia(
     client, modelo_detectado, provedor = get_ai_client()
     if not client:
         logger.debug("Nenhum cliente de IA configurado ou disponível. Pulando etapa de IA.")
+        return fallback_resultado
+
+    current_api_key = getattr(client, "api_key", None)
+    if current_api_key and _invalid_api_key == current_api_key:
+        logger.debug("Chave de IA marcada como inválida/sem cota em cache. Pulando etapa de IA.")
         return fallback_resultado
 
     modelo_utilizado = model or modelo_detectado
@@ -129,12 +136,12 @@ def classificar_com_ia(
                     "insufficient_quota",
                 )
             ):
-                _invalid_api_key = api_key
+                _invalid_api_key = current_api_key
                 for _ in descricoes[len(resultados_finais):]:
                     resultados_finais.append({
                         "categoria": "Outros" if "Outros" in categorias_validas else "Indefinida",
                         "confianca": 0.0,
-                        "motivo": "Chave OpenAI inválida"
+                        "motivo": f"Chave/cota de IA indisponível ({provedor})"
                     })
                 break
             for _ in chunk:
