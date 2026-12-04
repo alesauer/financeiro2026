@@ -18,6 +18,7 @@ from services.fatura_service import (
     calcular_competencia_fatura,
     add_meses_competencia,
     calcular_fatura_aberta_atual,
+    calcular_ciclo_compras,
 )
 from services.categorization import categorizar_transacao, get_engine
 
@@ -114,6 +115,72 @@ def resolver_competencia_parcelada(
     if series_cache is not None:
         series_cache[cache_key] = (parcela_atual, fallback_comp)
     return fallback_comp
+
+
+def resolver_competencia_transacao_cartao(
+    tx: Dict[str, Any],
+    data_tx: date,
+    forma_pagamento: Any,
+    is_parcelado: bool,
+    total_parcelas: Optional[int],
+    parcela_atual: int,
+    amount: float,
+    bills_comp_map: Dict[str, date],
+    max_closed_comp: Optional[date],
+    series_cache: Dict[Any, Any],
+) -> Optional[date]:
+    """Determina a competência (mês de vencimento) de uma transação de cartão Pluggy."""
+    credit_meta = tx.get("creditCardMetadata") or {}
+    desc_raw = tx.get("description") or tx.get("descriptionRaw") or ""
+    bill_id = str(credit_meta.get("billId") or "")
+
+    if bill_id and bill_id in bills_comp_map:
+        comp = bills_comp_map[bill_id]
+        if is_parcelado and total_parcelas and total_parcelas > 1:
+            base_desc = re.sub(r"\s*\d{1,2}\s*[\/\-]\s*\d{1,2}.*$", "", desc_raw).strip().lower()
+            cache_key = (forma_pagamento.id, base_desc, round(amount, 1), total_parcelas)
+            series_cache.setdefault(cache_key, (parcela_atual, comp))
+        return comp
+
+    comp: Optional[date] = None
+    bill_forecast = credit_meta.get("billForecastDate")
+    if bill_forecast and len(bill_forecast) == 7 and bill_forecast[4] == "-":
+        try:
+            comp = date(int(bill_forecast[:4]), int(bill_forecast[5:7]), 1)
+        except Exception:
+            pass
+
+    dia_fech = getattr(forma_pagamento, "dia_fechamento", None)
+    dia_venc = getattr(forma_pagamento, "dia_vencimento", None)
+    if not comp:
+        comp = calcular_competencia_fatura(data_tx, dia_fech, dia_venc)
+
+    # Avança para a próxima fatura aberta apenas se não houver billId, tiver caído na
+    # última fatura fechada (max_closed_comp) e estiver próxima ou após o fechamento dela.
+    # Transações históricas mais antigas (< max_closed_comp) permanecem em suas competências originais.
+    if not bill_id and comp and max_closed_comp and comp == max_closed_comp:
+        _, fechamento_max = calcular_ciclo_compras(max_closed_comp, dia_fech, dia_venc)
+        tx_post_str = (tx.get("date") or "")[:10]
+        try:
+            tx_post_dt = date.fromisoformat(tx_post_str) if tx_post_str else data_tx
+        except Exception:
+            tx_post_dt = data_tx
+
+        if fechamento_max and (tx_post_dt > fechamento_max or (fechamento_max - data_tx).days <= 5):
+            comp = add_meses_competencia(max_closed_comp, 1)
+
+    if is_parcelado and comp:
+        comp = resolver_competencia_parcelada(
+            forma_pagamento_id=forma_pagamento.id,
+            desc_raw=desc_raw,
+            total_parcelas=total_parcelas,
+            parcela_atual=parcela_atual,
+            amount=amount,
+            fallback_comp=comp,
+            series_cache=series_cache,
+        )
+
+    return comp
 
 
 def determinar_status_transacao_sync(
@@ -385,43 +452,18 @@ class OpenFinanceSyncService:
                             except Exception:
                                 pass
 
-                    bill_id = str(credit_meta.get("billId") or "")
-                    if bill_id and bill_id in bills_comp_map:
-                        competencia_fatura_calculada = bills_comp_map[bill_id]
-                        if is_parcelado and total_parcelas and total_parcelas > 1:
-                            base_desc = re.sub(r"\s*\d{1,2}\s*[\/\-]\s*\d{1,2}.*$", "", desc_raw or "").strip().lower()
-                            cache_key = (forma_pagamento.id, base_desc, round(amount, 1), total_parcelas)
-                            series_cache.setdefault(cache_key, (parcela_atual, competencia_fatura_calculada))
-                    else:
-                        # Se a Pluggy fornece o mês previsto da fatura (ex: "2026-11", "2026-12")
-                        bill_forecast = credit_meta.get("billForecastDate")
-                        if bill_forecast and len(bill_forecast) == 7 and bill_forecast[4] == "-":
-                            try:
-                                b_ano, b_mes = int(bill_forecast[:4]), int(bill_forecast[5:7])
-                                competencia_fatura_calculada = date(b_ano, b_mes, 1)
-                            except Exception:
-                                pass
-
-                        if not competencia_fatura_calculada:
-                            dia_fech = getattr(forma_pagamento, "dia_fechamento", None)
-                            dia_venc = getattr(forma_pagamento, "dia_vencimento", None)
-                            competencia_fatura_calculada = calcular_competencia_fatura(data_tx, dia_fech, dia_venc)
-
-                        # Se não tem billId (fatura aberta) mas caiu em competência já fechada, avança para a próxima fatura aberta
-                        if competencia_fatura_calculada and max_closed_comp and competencia_fatura_calculada <= max_closed_comp:
-                            competencia_fatura_calculada = add_meses_competencia(max_closed_comp, 1)
-
-                        # Alinha parcelas da mesma série para nunca colidirem no mesmo mês de fatura
-                        if is_parcelado and competencia_fatura_calculada:
-                            competencia_fatura_calculada = resolver_competencia_parcelada(
-                                forma_pagamento_id=forma_pagamento.id,
-                                desc_raw=desc_raw,
-                                total_parcelas=total_parcelas,
-                                parcela_atual=parcela_atual,
-                                amount=amount,
-                                fallback_comp=competencia_fatura_calculada,
-                                series_cache=series_cache,
-                            )
+                    competencia_fatura_calculada = resolver_competencia_transacao_cartao(
+                        tx=tx,
+                        data_tx=data_tx,
+                        forma_pagamento=forma_pagamento,
+                        is_parcelado=is_parcelado,
+                        total_parcelas=total_parcelas,
+                        parcela_atual=parcela_atual,
+                        amount=amount,
+                        bills_comp_map=bills_comp_map,
+                        max_closed_comp=max_closed_comp,
+                        series_cache=series_cache,
+                    )
 
                     # Filtro de Horizonte: Não importar parcelas de faturas muito futuras (> 4 meses à frente)
                     if competencia_fatura_calculada:
@@ -870,48 +912,29 @@ class OpenFinanceSyncService:
                     except Exception:
                         pass
 
-            # 1. Se a transação possui billId oficial de uma fatura fechada da Pluggy, usa a competência oficial
-            bill_id = str(credit_meta.get("billId") or "")
-            competencia_fatura_calculada = None
-            if bill_id and bill_id in bills_comp_map:
-                competencia_fatura_calculada = bills_comp_map[bill_id]
-                if is_parcelado and total_parcelas and total_parcelas > 1:
-                    base_desc = re.sub(r"\s*\d{1,2}\s*[\/\-]\s*\d{1,2}.*$", "", desc_raw or "").strip().lower()
-                    cache_key = (forma_pagamento.id, base_desc, round(amount, 1), total_parcelas)
-                    series_cache.setdefault(cache_key, (parcela_atual, competencia_fatura_calculada))
-            else:
-                # 2. Caso contrário (fatura aberta/futura), usa billForecastDate ou cálculo por fechamento/vencimento
-                bill_forecast = credit_meta.get("billForecastDate")
-                if bill_forecast and len(bill_forecast) == 7 and bill_forecast[4] == "-":
-                    try:
-                        b_ano, b_mes = int(bill_forecast[:4]), int(bill_forecast[5:7])
-                        competencia_fatura_calculada = date(b_ano, b_mes, 1)
-                    except Exception:
-                        pass
-
-                if not competencia_fatura_calculada:
-                    dia_fech = getattr(forma_pagamento, "dia_fechamento", None)
-                    dia_venc = getattr(forma_pagamento, "dia_vencimento", None)
-                    competencia_fatura_calculada = calcular_competencia_fatura(data_tx, dia_fech, dia_venc)
-
-                # Se não possui billId (está na fatura aberta) mas caiu em competência de fatura já fechada, avança para a próxima fatura aberta
-                if competencia_fatura_calculada and max_closed_comp and competencia_fatura_calculada <= max_closed_comp:
-                    competencia_fatura_calculada = add_meses_competencia(max_closed_comp, 1)
-
-                # Alinha parcelas da mesma série para nunca colidirem no mesmo mês de fatura
-                if is_parcelado and competencia_fatura_calculada:
-                    competencia_fatura_calculada = resolver_competencia_parcelada(
-                        forma_pagamento_id=forma_pagamento.id,
-                        desc_raw=desc_raw,
-                        total_parcelas=total_parcelas,
-                        parcela_atual=parcela_atual,
-                        amount=amount,
-                        fallback_comp=competencia_fatura_calculada,
-                        series_cache=series_cache,
-                    )
+            competencia_fatura_calculada = resolver_competencia_transacao_cartao(
+                tx=tx,
+                data_tx=data_tx,
+                forma_pagamento=forma_pagamento,
+                is_parcelado=is_parcelado,
+                total_parcelas=total_parcelas,
+                parcela_atual=parcela_atual,
+                amount=amount,
+                bills_comp_map=bills_comp_map,
+                max_closed_comp=max_closed_comp,
+                series_cache=series_cache,
+            )
 
             # FILTRO DE MÊS SE ESPECIFICADO PELO USUÁRIO (avalia contra a competência alinhada)
             if alvo_comp and competencia_fatura_calculada != alvo_comp:
+                tx_existente_alvo = Transacao.query.filter_by(identificador_externo=tx_id).first()
+                if (
+                    tx_existente_alvo
+                    and tx_existente_alvo.competencia_fatura == alvo_comp
+                    and competencia_fatura_calculada
+                    and not (tx_existente_alvo.observacoes and "[ajuste_manual]" in tx_existente_alvo.observacoes)
+                ):
+                    tx_existente_alvo.competencia_fatura = competencia_fatura_calculada
                 fora_do_mes_ignorados += 1
                 continue
 
