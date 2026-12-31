@@ -7,7 +7,6 @@ import { MerchantAvatar } from '@/shared/components/MerchantAvatar'
 import { useAuth } from '@/app/providers/AuthProvider'
 import { MonthNavigator } from '@/features/transacoes/components/MonthNavigator'
 import { FaturaCard } from '@/features/transacoes/components/FaturaCard'
-import { FaturaDrawer } from '@/features/transacoes/components/FaturaDrawer'
 import { SincronizarCartaoModal } from '@/features/transacoes/components/SincronizarCartaoModal'
 import { CopiarMesModal } from '@/features/transacoes/components/CopiarMesModal'
 import { ConfirmarRetroativoModal } from '@/features/transacoes/components/ConfirmarRetroativoModal'
@@ -69,8 +68,6 @@ export function TransacoesPage() {
   const [listagem, setListagem] = useState<PaginatedResponse<Transacao> | null>(null)
   const [resumo, setResumo] = useState<TransacaoSummary | null>(null)
   const [faturas, setFaturas] = useState<FaturaCartao[]>([])
-  const [faturaDrawerOpen, setFaturaDrawerOpen] = useState(false)
-  const [faturaSelecionada, setFaturaSelecionada] = useState<FaturaCartao | null>(null)
   const [syncCartaoModalOpen, setSyncCartaoModalOpen] = useState(false)
   const [copiarMesModalOpen, setCopiarMesModalOpen] = useState(false)
   const [retroativoModalOpen, setRetroativoModalOpen] = useState(false)
@@ -208,10 +205,6 @@ export function TransacoesPage() {
     try {
       const data = await transacoesService.cartaoCredito(token, inicio, fim)
       setFaturas(data.faturas ?? [])
-      if (faturaSelecionada) {
-        const faturaAtualizada = data.faturas?.find((f) => f.key === faturaSelecionada.key)
-        if (faturaAtualizada) setFaturaSelecionada(faturaAtualizada)
-      }
     } catch {
       setFaturas([])
     }
@@ -227,14 +220,14 @@ export function TransacoesPage() {
     }
   }
 
-  const handleExcluirLoteFatura = async (ids: number[]) => {
-    if (!token || ids.length === 0) return
-    try {
-      await transacoesService.removeLote(token, ids)
-      await Promise.all([carregarListagem(), carregarCartaoCredito()])
-    } catch (err) {
-      setError(getErrorMessage(err, 'Erro ao excluir lançamentos da fatura.'))
-    }
+  const abrirFaturaNovaJanela = (fatura: FaturaCartao) => {
+    const params = new URLSearchParams({
+      forma_pagamento_id: String(fatura.forma_pagamento_id),
+      competencia: fatura.competencia,
+      inicio,
+      fim,
+    })
+    window.open(`/transacoes/fatura?${params.toString()}`, '_blank', 'noopener,noreferrer')
   }
 
   const handleSyncCartaoSuccess = async (resumo: any) => {
@@ -307,6 +300,17 @@ export function TransacoesPage() {
   useEffect(() => {
     carregarCartaoCredito()
   }, [token, inicio, fim])
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined' || !token) return
+    const ch = new BroadcastChannel('financeiro-faturas')
+    ch.onmessage = (event) => {
+      if (event.data?.type === 'fatura-updated') {
+        void Promise.all([carregarListagem(page), carregarCartaoCredito()])
+      }
+    }
+    return () => ch.close()
+  }, [token, inicio, fim, page])
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -1143,10 +1147,7 @@ export function TransacoesPage() {
                 <FaturaCard
                   key={fatura.key}
                   fatura={fatura}
-                  onAbrirDrawer={(f) => {
-                    setFaturaSelecionada(f)
-                    setFaturaDrawerOpen(true)
-                  }}
+                  onAbrirDrawer={abrirFaturaNovaJanela}
                   onQuitarFatura={(f, status) => handleQuitarFatura(f, status)}
                 />
               ))}
@@ -1352,23 +1353,6 @@ export function TransacoesPage() {
           </div>
         </footer>}
       </article>
-
-      {/* Drawer Lateral de Fatura Consolidada */}
-      <FaturaDrawer
-        isOpen={faturaDrawerOpen}
-        fatura={faturaSelecionada}
-        onClose={() => setFaturaDrawerOpen(false)}
-        onEditarTransacao={(t) => {
-          setFaturaDrawerOpen(false)
-          iniciarEdicao(t)
-        }}
-        onExcluirTransacao={async (id) => {
-          await handleDelete(id)
-          await carregarCartaoCredito()
-        }}
-        onQuitarFatura={(fatura, status) => handleQuitarFatura(fatura, status)}
-        onExcluirLote={(ids) => handleExcluirLoteFatura(ids)}
-      />
 
       {/* Modal para Sincronização de Cartão de Crédito via Open Finance */}
       <SincronizarCartaoModal

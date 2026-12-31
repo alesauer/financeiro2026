@@ -18,6 +18,7 @@ import { MilhasPage } from '@/features/milhas/pages/MilhasPage'
 import { RelatorioDetalhePage } from '@/features/relatorios/pages/RelatorioDetalhePage'
 import { RelatoriosPage } from '@/features/relatorios/pages/RelatoriosPage'
 import { TransacoesPage } from '@/features/transacoes/pages/TransacoesPage'
+import { FaturaDetalhePage } from '@/features/transacoes/pages/FaturaDetalhePage'
 import { UsuariosPage } from '@/features/usuarios/pages/UsuariosPage'
 import { ViagensPage } from '@/features/viagens/pages/ViagensPage'
 
@@ -37,6 +38,7 @@ export function AppRouter() {
         </Route>
 
         <Route element={<PrivateRoute />}>
+          <Route path="/transacoes/fatura" element={<FaturaDetalhePage />} />
           <Route element={<PrivateLayout />}>
             <Route path="/" element={<DashboardPage />} />
             <Route path="/categorias" element={<CategoriasPage />} />
