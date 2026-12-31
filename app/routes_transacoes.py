@@ -891,7 +891,7 @@ def listar_cartao_credito():
         Transacao.query.join(FormaPagamento)
         .filter(
             FormaPagamento.cartao_credito.is_(True),
-            Transacao.tipo.in_(["Despesa", "Receita"]),
+            Transacao.tipo == "Despesa",
             db.or_(
                 Transacao.data_transacao.between(busca_inicio, busca_fim),
                 Transacao.competencia_fatura.between(busca_inicio, busca_fim),
@@ -1131,9 +1131,10 @@ def listar_cartao_credito():
             else:
                 fatura["status_fatura"] = "Pendente"
 
-        # Categorias resumo
+        # Categorias resumo (percentual calculado sobre o total positivo dos lançamentos exibidos)
         categorias_resumo = []
-        tot_fat = fatura["total"] if fatura["total"] > 0 else 1.0
+        soma_positiva_cats = sum(v for v in fatura["categorias_contagem"].values() if v > 0)
+        tot_fat = soma_positiva_cats if soma_positiva_cats > 0 else (fatura["total"] if fatura["total"] > 0 else 1.0)
         for cat_nome, cat_val in sorted(fatura["categorias_contagem"].items(), key=lambda x: x[1], reverse=True):
             if cat_val != 0:
                 categorias_resumo.append({
