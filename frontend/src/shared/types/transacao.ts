@@ -75,6 +75,7 @@ export type TransacaoListFilters = {
     | 'tipo'
     | 'status'
     | 'categoria_id'
+    | 'categoria_nome'
     | 'tipo_prioridade'
   sort_order?: 'asc' | 'desc'
   page?: number

@@ -243,7 +243,7 @@ def listar():
     # --- Ordenação segura (recebe sort_field e sort_order) ---
     sort_field = request.args.get("sort_field")
     sort_order = request.args.get("sort_order", "asc").lower()  # 'asc' ou 'desc'
-    ALLOWED_SORT_FIELDS = {"id", "data_transacao", "valor", "descricao", "tipo", "status", "categoria_id"}
+    ALLOWED_SORT_FIELDS = {"id", "data_transacao", "valor", "descricao", "tipo", "status", "categoria_id", "categoria_nome"}
     if sort_field:
         if sort_field == "tipo_prioridade":
             prioridade_tipo = case(
@@ -255,15 +255,21 @@ def listar():
                 query = query.order_by(prioridade_tipo.desc(), Transacao.data_transacao.desc(), Transacao.id.desc())
             else:
                 query = query.order_by(prioridade_tipo.asc(), Transacao.data_transacao.desc(), Transacao.id.desc())
+        elif sort_field == "categoria_nome":
+            query = query.outerjoin(Categoria, Transacao.categoria_id == Categoria.id)
+            if sort_order == "desc":
+                query = query.order_by(Categoria.nome.desc(), Transacao.data_transacao.desc(), Transacao.id.desc())
+            else:
+                query = query.order_by(Categoria.nome.asc(), Transacao.data_transacao.desc(), Transacao.id.desc())
         else:
             if sort_field not in ALLOWED_SORT_FIELDS:
                 return jsonify({"error": f"Campo de ordenação inválido: {sort_field}"}), 400
             sort_col = getattr(Transacao, sort_field, None)
             if sort_col is not None:
                 if sort_order == "desc":
-                    query = query.order_by(sort_col.desc())
+                    query = query.order_by(sort_col.desc(), Transacao.id.desc())
                 else:
-                    query = query.order_by(sort_col.asc())
+                    query = query.order_by(sort_col.asc(), Transacao.id.asc())
     else:
         # Ordenação padrão por data (mais recentes primeiro)
         query = query.order_by(Transacao.data_transacao.desc(), Transacao.id.desc())

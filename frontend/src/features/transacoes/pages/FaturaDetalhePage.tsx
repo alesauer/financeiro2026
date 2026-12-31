@@ -3,8 +3,10 @@ import type { FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
+  ArrowDown,
   ArrowDownRight,
   ArrowLeft,
+  ArrowUp,
   ArrowUpDown,
   Calendar,
   CheckCircle2,
@@ -63,7 +65,8 @@ export function FaturaDetalhePage() {
 
   const [busca, setBusca] = useState('')
   const [categoriaFiltro, setCategoriaFiltro] = useState('')
-  const [ordemData, setOrdemData] = useState<'asc' | 'desc'>('asc')
+  const [sortField, setSortField] = useState<'data_transacao' | 'descricao' | 'categoria_nome' | 'status' | 'valor'>('data_transacao')
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [loadingAcao, setLoadingAcao] = useState(false)
   const [statusUpdatingId, setStatusUpdatingId] = useState<number | null>(null)
@@ -150,14 +153,47 @@ export function FaturaDetalhePage() {
     }
 
     return [...list].sort((a, b) => {
-      const dtA = a.data_transacao || ''
-      const dtB = b.data_transacao || ''
-      if (dtA !== dtB) {
-        return ordemData === 'asc' ? dtA.localeCompare(dtB) : dtB.localeCompare(dtA)
+      let cmp = 0
+      if (sortField === 'data_transacao') {
+        cmp = (a.data_transacao || '').localeCompare(b.data_transacao || '')
+      } else if (sortField === 'descricao') {
+        cmp = (a.descricao || '').localeCompare(b.descricao || '', 'pt-BR', { sensitivity: 'base' })
+      } else if (sortField === 'categoria_nome') {
+        cmp = (a.categoria_nome || '').localeCompare(b.categoria_nome || '', 'pt-BR', { sensitivity: 'base' })
+      } else if (sortField === 'status') {
+        cmp = (a.status || '').localeCompare(b.status || '', 'pt-BR', { sensitivity: 'base' })
+      } else if (sortField === 'valor') {
+        const valA = parseFloat(a.valor_parcela || a.valor || '0')
+        const valB = parseFloat(b.valor_parcela || b.valor || '0')
+        cmp = valA - valB
       }
-      return ordemData === 'asc' ? a.id - b.id : b.id - a.id
+
+      if (cmp !== 0) {
+        return sortOrder === 'asc' ? cmp : -cmp
+      }
+      return sortOrder === 'asc' ? a.id - b.id : b.id - a.id
     })
-  }, [fatura?.transacoes, busca, categoriaFiltro, ordemData])
+  }, [fatura?.transacoes, busca, categoriaFiltro, sortField, sortOrder])
+
+  const handleSort = (field: typeof sortField) => {
+    if (sortField === field) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+    } else {
+      setSortField(field)
+      setSortOrder('asc')
+    }
+  }
+
+  const renderSortIcon = (field: typeof sortField) => {
+    if (sortField !== field) {
+      return <ArrowUpDown className="h-3.5 w-3.5 opacity-50" />
+    }
+    return sortOrder === 'asc' ? (
+      <ArrowUp className="h-3.5 w-3.5 text-[var(--color-primary)]" />
+    ) : (
+      <ArrowDown className="h-3.5 w-3.5 text-[var(--color-primary)]" />
+    )
+  }
 
   const showFeedback = (msg: string) => {
     setFeedback(msg)
@@ -582,11 +618,11 @@ export function FaturaDetalhePage() {
 
                   <button
                     type="button"
-                    onClick={() => setOrdemData((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+                    onClick={() => handleSort('data_transacao')}
                     className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-xs font-medium text-[var(--color-text)] hover:bg-[var(--color-bg)] transition cursor-pointer"
                   >
                     <ArrowUpDown className="h-3.5 w-3.5 text-[var(--color-muted)]" />
-                    <span>{ordemData === 'asc' ? '1ª → Última' : 'Última → 1ª'}</span>
+                    <span>{sortField === 'data_transacao' && sortOrder === 'desc' ? 'Última → 1ª' : '1ª → Última'}</span>
                   </button>
                 </div>
 
@@ -625,11 +661,56 @@ export function FaturaDetalhePage() {
                               className="h-4 w-4 rounded border-[var(--color-border)] cursor-pointer"
                             />
                           </th>
-                          <th className="px-4 py-3">Data</th>
-                          <th className="px-4 py-3">Descrição</th>
-                          <th className="px-4 py-3">Categoria</th>
-                          <th className="px-4 py-3">Status</th>
-                          <th className="px-4 py-3 text-right">Valor</th>
+                          <th className="px-4 py-3">
+                            <button
+                              type="button"
+                              onClick={() => handleSort('data_transacao')}
+                              className="inline-flex items-center gap-1 uppercase hover:text-[var(--color-primary)] transition-colors cursor-pointer"
+                            >
+                              <span>Data</span>
+                              {renderSortIcon('data_transacao')}
+                            </button>
+                          </th>
+                          <th className="px-4 py-3">
+                            <button
+                              type="button"
+                              onClick={() => handleSort('descricao')}
+                              className="inline-flex items-center gap-1 uppercase hover:text-[var(--color-primary)] transition-colors cursor-pointer"
+                            >
+                              <span>Descrição</span>
+                              {renderSortIcon('descricao')}
+                            </button>
+                          </th>
+                          <th className="px-4 py-3">
+                            <button
+                              type="button"
+                              onClick={() => handleSort('categoria_nome')}
+                              className="inline-flex items-center gap-1 uppercase hover:text-[var(--color-primary)] transition-colors cursor-pointer"
+                            >
+                              <span>Categoria</span>
+                              {renderSortIcon('categoria_nome')}
+                            </button>
+                          </th>
+                          <th className="px-4 py-3">
+                            <button
+                              type="button"
+                              onClick={() => handleSort('status')}
+                              className="inline-flex items-center gap-1 uppercase hover:text-[var(--color-primary)] transition-colors cursor-pointer"
+                            >
+                              <span>Status</span>
+                              {renderSortIcon('status')}
+                            </button>
+                          </th>
+                          <th className="px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleSort('valor')}
+                              className="inline-flex items-center justify-end gap-1 uppercase hover:text-[var(--color-primary)] transition-colors cursor-pointer"
+                            >
+                              <span>Valor</span>
+                              {renderSortIcon('valor')}
+                            </button>
+                          </th>
                           <th className="px-4 py-3 text-right">Ações</th>
                         </tr>
                       </thead>

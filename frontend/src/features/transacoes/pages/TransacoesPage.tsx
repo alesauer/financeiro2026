@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { CalendarPlus, RefreshCw } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, CalendarPlus, RefreshCw } from 'lucide-react'
 
 import { MerchantAvatar } from '@/shared/components/MerchantAvatar'
 import { useAuth } from '@/app/providers/AuthProvider'
@@ -21,6 +21,7 @@ import type {
   FrequenciaRecorrencia,
   PaginatedResponse,
   Transacao,
+  TransacaoListFilters,
   TransacaoPayload,
   TransacaoStatus,
   TransacaoSummary,
@@ -107,6 +108,8 @@ export function TransacoesPage() {
   const [origemFiltro, setOrigemFiltro] = useState<'contas' | 'todos' | 'cartao'>('contas')
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(50)
+  const [sortField, setSortField] = useState<NonNullable<TransacaoListFilters['sort_field']>>('tipo_prioridade')
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc')
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editingItem, setEditingItem] = useState<Transacao | null>(null)
   const [form, setForm] = useState<TransacaoPayload>(EMPTY_FORM)
@@ -179,8 +182,8 @@ export function TransacoesPage() {
           status: statusFiltro || undefined,
           categoria_id: categoriaFiltro || undefined,
           origem: origemFiltro === 'todos' ? undefined : origemFiltro,
-          sort_field: 'tipo_prioridade',
-          sort_order: 'asc',
+          sort_field: sortField,
+          sort_order: sortOrder,
           page: pageToLoad,
           per_page: perPage,
         }),
@@ -283,7 +286,7 @@ export function TransacoesPage() {
   useEffect(() => {
     if (!token) return
     carregarListagem(page)
-  }, [token, inicio, fim, tipoFiltro, statusFiltro, categoriaFiltro, origemFiltro, page, perPage])
+  }, [token, inicio, fim, tipoFiltro, statusFiltro, categoriaFiltro, origemFiltro, page, perPage, sortField, sortOrder])
 
   useEffect(() => {
     const params = new URLSearchParams(searchParams)
@@ -560,6 +563,27 @@ export function TransacoesPage() {
     } finally {
       setStatusUpdatingId(null)
     }
+  }
+
+  const handleSort = (field: NonNullable<TransacaoListFilters['sort_field']>) => {
+    setPage(1)
+    if (sortField === field) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+    } else {
+      setSortField(field)
+      setSortOrder(field === 'data_transacao' ? 'desc' : 'asc')
+    }
+  }
+
+  const renderSortIcon = (field: string) => {
+    if (sortField !== field) {
+      return <ArrowUpDown className="h-3.5 w-3.5 text-[var(--color-muted)] opacity-50" />
+    }
+    return sortOrder === 'asc' ? (
+      <ArrowUp className="h-3.5 w-3.5 text-[var(--color-primary)]" />
+    ) : (
+      <ArrowDown className="h-3.5 w-3.5 text-[var(--color-primary)]" />
+    )
   }
 
   const getStatusClassName = (status: TransacaoStatus) => {
@@ -1223,12 +1247,27 @@ export function TransacoesPage() {
           <table className="hidden min-w-full border-collapse text-sm md:table">
             <thead>
               <tr className="border-b border-[var(--color-border)] text-left">
-                <th className="py-2 pr-3">Data</th>
-                <th className="py-2 pr-3">Descrição</th>
-                <th className="py-2 pr-3">Tipo</th>
-                <th className="py-2 pr-3">Categoria</th>
-                <th className="py-2 pr-3">Valor</th>
-                <th className="py-2 pr-3">Status</th>
+                {(
+                  [
+                    { key: 'data_transacao', label: 'Data' },
+                    { key: 'descricao', label: 'Descrição' },
+                    { key: 'tipo', label: 'Tipo' },
+                    { key: 'categoria_nome', label: 'Categoria' },
+                    { key: 'valor', label: 'Valor' },
+                    { key: 'status', label: 'Status' },
+                  ] as const
+                ).map((col) => (
+                  <th key={col.key} className="py-2 pr-3">
+                    <button
+                      type="button"
+                      onClick={() => handleSort(col.key)}
+                      className="inline-flex items-center gap-1 font-semibold hover:text-[var(--color-primary)] transition-colors cursor-pointer"
+                    >
+                      <span>{col.label}</span>
+                      {renderSortIcon(col.key)}
+                    </button>
+                  </th>
+                ))}
                 <th className="py-2 text-right">Ações</th>
               </tr>
             </thead>
