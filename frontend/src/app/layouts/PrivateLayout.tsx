@@ -2,6 +2,7 @@ import {
   BarChart3,
   Bell,
   Bot,
+  CalendarClock,
   ChevronDown,
   CreditCard,
   FileText,
@@ -102,6 +103,14 @@ export function PrivateLayout() {
           >
             Transações
           </NavItem>
+          <NavItem
+            to="/relatorios/parcelamentos-futuros"
+            icon={<CalendarClock className="h-4 w-4" />}
+            collapsed={isSidebarCollapsed}
+            onClick={handleNavigate}
+          >
+            Parcelamentos Futuros
+          </NavItem>
 
           {/* Grupo: Metas de Gastos */}
           <div>
@@ -185,6 +194,7 @@ export function PrivateLayout() {
 
           <NavItem
             to="/relatorios"
+            end={location.pathname === '/relatorios/parcelamentos-futuros'}
             icon={<BarChart3 className="h-4 w-4" />}
             collapsed={isSidebarCollapsed}
             onClick={handleNavigate}
